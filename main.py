@@ -1,22 +1,12 @@
-"""Optimization-ready hosted agent using the Responses protocol SDK.
+"""Minimal Microsoft Foundry hosted agent using the Responses protocol.
 
-Uses azure-ai-agentserver-responses for proper protocol handling (fixes portal
-display issues) while supporting agent optimization via load_config().
-
-Normal operation (no optimization):
-    Uses the defaults you specify below — behaves like a regular chat agent.
-
-During optimization:
-    The optimization service injects OPTIMIZATION_CONFIG / AGENT_OPTIMIZATION_CONFIG.
-    load_config() picks them up and returns the candidate's config.
+Forwards user input to a model deployment in your Foundry project and returns
+the assistant's reply through the Responses API.
 """
 
 import asyncio
 import logging
 import os
-
-from azure.ai.projects import AIProjectClient
-from azure.identity import DefaultAzureCredential
 
 from azure.ai.agentserver.responses import (
     CreateResponse,
@@ -29,11 +19,11 @@ from azure.ai.agentserver.responses.models import (
     MessageContentInputTextContent,
     MessageContentOutputTextContent,
 )
-
-from agent_optimization import load_config
+from azure.ai.projects import AIProjectClient
+from azure.identity import DefaultAzureCredential
 
 logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("optimize-agent")
+logger = logging.getLogger("cz-sample-agent")
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
@@ -41,18 +31,10 @@ SYSTEM_PROMPT = """You are a helpful assistant.
 
 Be concise, accurate, and helpful."""
 
-config = load_config(
-    default_instructions=SYSTEM_PROMPT,
-    default_model=os.getenv("MODEL_DEPLOYMENT_NAME")
+MODEL = (
+    os.getenv("MODEL_DEPLOYMENT_NAME")
     or os.getenv("AZURE_AI_MODEL_DEPLOYMENT_NAME")
-    or "gpt-4.1-mini",
-)
-
-MODEL = config.model or os.getenv("MODEL_DEPLOYMENT_NAME", "gpt-4.1-mini")
-ALL_INSTRUCTIONS = config.compose_instructions()
-
-logger.info(
-    "Config loaded (source=%s, model=%s)", config.source, MODEL
+    or "gpt-4.1-mini"
 )
 
 # ── Foundry client ────────────────────────────────────────────────────────────
@@ -98,12 +80,11 @@ async def handler(
     context: ResponseContext,
     _cancellation_signal: asyncio.Event,
 ):
-    """Forward user input to the model with optimized instructions."""
+    """Forward user input to the model and return the response."""
     user_input = await context.get_input_text() or "Hello!"
     history = await context.get_history()
 
-    logger.info("Processing request %s (model=%s, source=%s)",
-                context.response_id, MODEL, config.source)
+    logger.info("Processing request %s (model=%s)", context.response_id, MODEL)
 
     input_items = _build_input(user_input, history)
 
@@ -111,7 +92,7 @@ async def handler(
         None,
         lambda: _responses_client.create(
             model=MODEL,
-            instructions=ALL_INSTRUCTIONS,
+            instructions=SYSTEM_PROMPT,
             input=input_items,
             store=False,
         ),
